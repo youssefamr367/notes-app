@@ -17,10 +17,10 @@ type NoteRow = {
   user_id: string;
   title: string;
   content_json: string;
-  is_public: number;
+  is_public: boolean;
   public_slug: string | null;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string;
+  updated_at: Date | string;
 };
 
 export const EMPTY_DOC = JSON.stringify({
@@ -28,12 +28,7 @@ export const EMPTY_DOC = JSON.stringify({
   content: [{ type: "paragraph" }],
 });
 
-// ISO 8601 UTC, e.g. 2025-01-01T12:00:00.000Z
-const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-
-// Rows written before the ISO default ("YYYY-MM-DD HH:MM:SS", UTC) -> ISO.
-const toIso = (ts: string) =>
-  ts.includes("T") ? ts : `${ts.replace(" ", "T")}Z`;
+const toIso = (ts: Date | string) => new Date(ts).toISOString();
 
 function toNote(row: NoteRow): Note {
   return {
@@ -41,7 +36,7 @@ function toNote(row: NoteRow): Note {
     userId: row.user_id,
     title: row.title,
     contentJson: row.content_json,
-    isPublic: row.is_public === 1,
+    isPublic: row.is_public,
     publicSlug: row.public_slug,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
@@ -53,8 +48,8 @@ export async function createNote(
   data: { title?: string; contentJson?: string } = {},
 ): Promise<Note> {
   const id = nanoid();
-  run(
-    `INSERT INTO notes (id, user_id, title, content_json, created_at, updated_at) VALUES (?, ?, ?, ?, ${NOW}, ${NOW})`,
+  await run(
+    "INSERT INTO notes (id, user_id, title, content_json) VALUES ($1, $2, $3, $4)",
     [id, userId, data.title || "Untitled note", data.contentJson ?? EMPTY_DOC],
   );
   return (await getNoteById(userId, id))!;
@@ -64,18 +59,19 @@ export async function getNoteById(
   userId: string,
   noteId: string,
 ): Promise<Note | null> {
-  const row = get<NoteRow>("SELECT * FROM notes WHERE id = ? AND user_id = ?", [
-    noteId,
-    userId,
-  ]);
+  const row = await get<NoteRow>(
+    "SELECT * FROM notes WHERE id = $1 AND user_id = $2",
+    [noteId, userId],
+  );
   return row ? toNote(row) : null;
 }
 
 export async function getNotesByUser(userId: string): Promise<Note[]> {
-  return query<NoteRow>(
-    "SELECT * FROM notes WHERE user_id = ? ORDER BY updated_at DESC",
+  const rows = await query<NoteRow>(
+    "SELECT * FROM notes WHERE user_id = $1 ORDER BY updated_at DESC",
     [userId],
-  ).map(toNote);
+  );
+  return rows.map(toNote);
 }
 
 export async function updateNote(
@@ -86,24 +82,26 @@ export async function updateNote(
   const sets: string[] = [];
   const params: string[] = [];
   if (data.title !== undefined) {
-    sets.push("title = ?");
     params.push(data.title);
+    sets.push(`title = $${params.length}`);
   }
   if (data.contentJson !== undefined) {
-    sets.push("content_json = ?");
     params.push(data.contentJson);
+    sets.push(`content_json = $${params.length}`);
   }
-  sets.push(`updated_at = ${NOW}`);
-  run(`UPDATE notes SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`, [
-    ...params,
-    noteId,
-    userId,
-  ]);
+  sets.push("updated_at = now()");
+  await run(
+    `UPDATE notes SET ${sets.join(", ")} WHERE id = $${params.length + 1} AND user_id = $${params.length + 2}`,
+    [...params, noteId, userId],
+  );
   return getNoteById(userId, noteId);
 }
 
 export async function deleteNote(userId: string, noteId: string): Promise<void> {
-  run("DELETE FROM notes WHERE id = ? AND user_id = ?", [noteId, userId]);
+  await run("DELETE FROM notes WHERE id = $1 AND user_id = $2", [
+    noteId,
+    userId,
+  ]);
 }
 
 export async function setNotePublic(
@@ -114,13 +112,13 @@ export async function setNotePublic(
   const note = await getNoteById(userId, noteId);
   if (!note) return null;
   if (isPublic) {
-    run(
-      `UPDATE notes SET is_public = 1, public_slug = ?, updated_at = ${NOW} WHERE id = ? AND user_id = ?`,
+    await run(
+      "UPDATE notes SET is_public = TRUE, public_slug = $1, updated_at = now() WHERE id = $2 AND user_id = $3",
       [note.publicSlug ?? nanoid(21), noteId, userId],
     );
   } else {
-    run(
-      `UPDATE notes SET is_public = 0, public_slug = NULL, updated_at = ${NOW} WHERE id = ? AND user_id = ?`,
+    await run(
+      "UPDATE notes SET is_public = FALSE, public_slug = NULL, updated_at = now() WHERE id = $1 AND user_id = $2",
       [noteId, userId],
     );
   }
@@ -128,8 +126,8 @@ export async function setNotePublic(
 }
 
 export async function getNoteByPublicSlug(slug: string): Promise<Note | null> {
-  const row = get<NoteRow>(
-    "SELECT * FROM notes WHERE public_slug = ? AND is_public = 1",
+  const row = await get<NoteRow>(
+    "SELECT * FROM notes WHERE public_slug = $1 AND is_public = TRUE",
     [slug],
   );
   return row ? toNote(row) : null;

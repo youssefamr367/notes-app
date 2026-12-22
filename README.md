@@ -1,5 +1,7 @@
 # Notes
 
+**Live demo:** https://notes-app-demo-taupe.vercel.app
+
 A minimal, secure note-taking web app. Sign up, write rich-text notes with a TipTap editor, and share any note through a public read-only link.
 
 ## Features
@@ -16,37 +18,40 @@ A minimal, secure note-taking web app. Sign up, write rich-text notes with a Tip
 | --------- | --------------------------------------------------- |
 | Framework | Next.js 16 (App Router), React 19, TypeScript       |
 | Styling   | Tailwind CSS v4 + `@tailwindcss/typography`         |
-| Runtime   | [Bun](https://bun.sh)                               |
-| Database  | SQLite via `bun:sqlite`, raw SQL (no ORM)           |
+| Runtime   | Node.js 20+                                         |
+| Database  | PostgreSQL (Neon) via `pg`, raw SQL (no ORM)        |
 | Auth      | better-auth                                         |
 | Editor    | TipTap 3                                            |
 | Validation| Zod                                                 |
 
 ## Getting started
 
-Requires [Bun](https://bun.sh).
+Requires Node.js 20+ and a PostgreSQL database (a free [Neon](https://neon.tech) project works).
 
 ```bash
-bun install
-cp .env.example .env.local   # then fill in BETTER_AUTH_SECRET
-bun dev
+npm install
+cp .env.example .env.local   # fill in BETTER_AUTH_SECRET and DATABASE_URL
+npm run db:migrate           # creates the tables from db/schema.sql
+npm run dev
 ```
 
-Open <http://localhost:3000>. The SQLite database is created at `data/app.db` on first run.
+Open <http://localhost:3000>.
 
 ### Environment variables
 
 | Variable             | Description                                                     |
 | -------------------- | --------------------------------------------------------------- |
+| `DATABASE_URL`       | PostgreSQL connection string                                    |
 | `BETTER_AUTH_SECRET` | Long random string, e.g. `openssl rand -base64 32`              |
 | `BETTER_AUTH_URL`    | Public origin of the app, e.g. `http://localhost:3000`          |
 | `FORCE_HTTPS`        | Set to `1` only when served over HTTPS (adds CSP upgrade rule)  |
 
 ### Scripts
 
-- `bun dev` — development server
-- `bun run build` / `bun run start` — production build / serve
-- `bun run lint` — ESLint
+- `npm run dev` — development server
+- `npm run build` / `npm run start` — production build / serve
+- `npm run db:migrate` — apply `db/schema.sql`
+- `npm run lint` — ESLint
 
 ## Routes
 
